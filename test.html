@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+<body>
+    <video id="vid" autoplay playsinline style="display:none;"></video>
+<canvas id="c" width="100" height="100" style="display:none;"></canvas>
+<div id="bpm">BPM: --</div>
+
+<script>
+const video = document.getElementById("vid");
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const bpmEl = document.getElementById("bpm");
+
+let lastPeak = 0;
+let lastValue = 0;
+let peaks = [];
+
+navigator.mediaDevices.getUserMedia({
+    video: { facingMode: "environment" }
+}).then(stream => {
+    video.srcObject = stream;
+    tick();
+});
+
+function tick() {
+    requestAnimationFrame(tick);
+
+    if (video.readyState !== 4) return;
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const frame = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+    // Average red
+    let sum = 0;
+    for (let i = 0; i < frame.length; i += 4) {
+        sum += frame[i]; // Red channel
+    }
+    const avg = sum / (frame.length / 4);
+
+    const now = performance.now();
+
+    // Detect rising edge (simple peak detector)
+    if (avg > lastValue && lastValue < (avg - 0.5)) {
+        // Only count peaks with reasonable spacing (>300ms)
+        if (now - lastPeak > 300) {
+            peaks.push(now);
+            lastPeak = now;
+
+            // Keep last ~10 seconds of peaks
+            peaks = peaks.filter(t => now - t < 10000);
+
+            if (peaks.length > 1) {
+                const diffs = [];
+                for (let i = 1; i < peaks.length; i++)
+                    diffs.push(peaks[i] - peaks[i - 1]);
+
+                const avgInterval = diffs.reduce((a,b)=>a+b) / diffs.length;
+                const bpm = Math.round(60000 / avgInterval);
+
+                bpmEl.textContent = "BPM: " + bpm;
+            }
+        }
+    }
+
+    lastValue = avg;
+}
+</script>
+
+</body>
+</html>
